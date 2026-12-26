@@ -69,6 +69,8 @@ MARKERS=(
   "autostart: linux login items backed by an XDG autostart entry|F|WISPR_LINUX_AUTOSTART"
   "status-compact: linux status window shrunk to pill size|F|WISPR_LINUX_STATUS_COMPACT"
   "status-picker-anchor: pickers offset by the status window on Wayland|F|WISPR_LINUX_PICKER_ANCHOR"
+  "status-picker-origin: picker requests carry the renderer origin|F|WISPR_LINUX_PICKER_ORIGIN"
+  "picker-placement: context menu follows the compositor anchor|F|WISPR_LINUX_PICKER_PLACEMENT"
 )
 
 missing=0

@@ -6,66 +6,15 @@
 #
 # WHY THIS PATCH EXISTS
 # ----------------------
-# The status renderer anchors every popup it opens (auto-polish picker, fetch
-# link picker, extension bubble menu, shortcut-join drawer) by sending main a
-# screen point: window.screenX/Y plus the clicked button's client rect. Native
-# Wayland never tells a client where its surface is, so window.screenX/Y are
-# always 0 there and every popup opens at the screen's top-left corner. When
-# the menu closes, main sends the cursor's screen point back and the renderer
-# hit-tests it against the same window.screenX/Y + rect, so the "is the
-# cursor still over the pill" check is also off by the window's position.
+# The renderer sends coordinates relative to its own idea of the status
+# window's origin. On native Wayland, Electron can report the position it
+# requested instead of where the compositor mapped the window. Hyprland
+# exposes the actual position through hyprctl. Translate the request by the
+# difference between those coordinate spaces, and reverse that transform for
+# DidHide. Keep the Electron bounds fallback for other Wayland compositors.
 #
-# Main already knows the missing offset: the status window's bounds are the
-# bounds main itself asked for, computed from the display's real workArea, so
-# statusWindow.getBounds() accounts for the dock and any layout without a
-# constant. On native Wayland this patch adds bounds.x/y to the screen point
-# each forwarding handler receives, and subtracts them from the cursor point
-# main sends back, so both sides of the renderer's arithmetic agree again.
-#
-# THE RENDERER SITES AND WHERE EACH ONE LANDS (1.6.957)
-# -----------------------------------------------------
-# The status renderer reads window.screenX seven times, at six sites:
-#   1. auto-polish button  -> ShowAutoPolishPicker     (patched, site A)
-#   2. fetch-link button   -> ShowFetchLinkPicker      (patched, site B)
-#   3. extension bubble,   -> ShowExtensionContextMenu (patched, site C)
-#      RegisterExtensionStatusBubble "contextMenu" action
-#   4. shortcut-join       -> ShowShortcutJoinDrawer   (patched, site D)
-#      drawer (openDrawer)
-#   5. onContextMenuDidHide hover check, two reads  <- DidHide (patched, site
-#      E, both senders: the context-menu hide and the drawer's error path)
-#   6. feature-tour anchor rects (ia) -> ReportAnchorRects. NOT patched: it is
-#      shared by every renderer that hosts a tour anchor (hub, context menu,
-#      scratchpad, ...), keyed by windowId rather than by the status window,
-#      and it only places the product tour, not a picker.
-#
-# WHEN IT APPLIES
-# ---------------
-# Only native Wayland reports 0. Under X11, and under XWayland (the launcher's
-# WISPR_USE_X11=1 passes --ozone-platform=x11), window.screenX/Y are real and
-# adding the bounds would double them. The injected gate is therefore
-#   "linux"===process.platform && WAYLAND_DISPLAY set &&
-#   the ozone-platform switch is not "x11"
-# which mirrors how the launcher picks the backend (scripts/launcher-common.sh).
-# macOS and Windows never pass the gate, so the payload is forwarded as is.
-#
-# THE PATCH
-# ---------
-# Every site is anchored on its IPC property name (`.ShowAutoPolishPicker,!1,`
-# and friends) plus, where the handler has one, its developer log string
-# ("Showing auto polish picker", "Showing extension context menu", "Showing
-# shortcut join drawer"). The forwarding call is matched as a shape, with
-# the window registry (`A.RA` on 1.6.957), the callee and the payload name
-# captured as [\w$]+, never spelled. Only the payload expression is rewritten:
-#
-#   (0,g.Bn)(A.RA.contextMenuWindow,d.qM.ShowAutoPolishPicker,e)
-#   -> (0,g.Bn)(A.RA.contextMenuWindow,d.qM.ShowAutoPolishPicker,
-#        /*WISPR_LINUX_PICKER_ANCHOR*/((p,b)=>b&&p?{...p,screenX:...+b.x,
-#        screenY:...+b.y}:p)(e,<gate>&&A.RA.statusWindow?.getBounds()))
-#
-# and for DidHide the cursor point becomes {x:p.x-b.x,y:p.y-b.y}. Each site's
-# count is asserted (A-D exactly one, E exactly two) before anything is
-# written, so a moved or duplicated handler fails the build for a re-audit
-# instead of shipping half-wired. One marker, six insertions.
+# The status renderer patch adds the origin to the four picker requests.
+# The anchors below require one of each forward and two DidHide senders.
 #
 # Usage: linux-status-picker-anchor.sh <path-to-.webpack/main/index.js>
 #===============================================================================
@@ -75,10 +24,10 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 patch_begin "WISPR_LINUX_PICKER_ANCHOR" "${1:-}"
 
-python3 - "$BUNDLE" "$MARKER" <<'PY'
+python3 - "$BUNDLE" "$MARKER" "$PATCH_LIB_DIR/linux-picker-geometry.js" <<'PY'
 import io, re, sys
 
-path, marker = sys.argv[1], sys.argv[2]
+path, marker, geometry = sys.argv[1:]
 with io.open(path, "r", encoding="utf-8", errors="surrogateescape") as f:
 	src = f.read()
 
@@ -139,17 +88,11 @@ GATE = ('"linux"===process.platform&&!!process.env.WAYLAND_DISPLAY'
 	'&&"x11"!==require("electron").app.commandLine'
 	'.getSwitchValue("ozone-platform")')
 
-def bounds(reg):
-	return (GATE + '&&!' + reg + '.statusWindow?.isDestroyed?.()&&'
-		+ reg + '.statusWindow?.getBounds()')
-
 def wrap(direction, reg, arg):
-	if direction == "in":
-		fn = ('(p,b)=>b&&p?{...p,screenX:(p.screenX??0)+b.x,'
-			'screenY:(p.screenY??0)+b.y}:p')
-	else:
-		fn = '(p,b)=>b&&p?{x:p.x-b.x,y:p.y-b.y}:p'
-	return '/*' + marker + '*/((' + fn + ')(' + arg + ',' + bounds(reg) + '))'
+	win = reg + '.statusWindow'
+	window = GATE + '&&!' + win + '?.isDestroyed?.()&&' + win
+	method = 'toPicker' if direction == 'in' else 'toStatus'
+	return f'/*{marker}*/(wisprPickerGeometry.{method}({arg},{window}))'
 
 # Splice right to left so earlier offsets stay valid.
 edits = []
@@ -162,6 +105,8 @@ for start, end, text in edits:
 	src = src[:start] + text + src[end:]
 
 with io.open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+	with io.open(geometry, "r", encoding="utf-8") as helper:
+		f.write(helper.read())
 	f.write(src)
 print(f"Patched: status-window offset applied at {len(edits)} site(s) "
       f"(4 picker forwards, 2 DidHide cursor points).")
@@ -169,7 +114,7 @@ PY
 
 # --- Verify the result --------------------------------------------------------
 patch_verify_marker
-patch_expect_shape -qF "WISPR_LINUX_PICKER_ANCHOR*/((" -- \
+patch_expect_shape -qF "WISPR_LINUX_PICKER_ANCHOR*/(wisprPickerGeometry." -- \
 	"picker-anchor wrapper not found after patching."
 
 patch_finish "status pickers anchored at the pill on Wayland in $BUNDLE"

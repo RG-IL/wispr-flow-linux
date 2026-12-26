@@ -101,11 +101,14 @@ in `helper-version.txt`.
 
 The picker fixture checks coordinate arithmetic. On a Hyprland desktop, launch
 the build using native Wayland, keep the status pill visible, and open a picker.
-Use `hyprctl -j clients` to identify the popup title. Run the geometry check
-from a second terminal or before a short delay expires so the popup stays open.
+Use `hyprctl -j clients` to identify the popup title. The Context Menu window
+is a transparent overlay. In its renderer inspector, get the visible menu
+container's `getBoundingClientRect()` and use its local x, y, width, and height.
+Run the geometry check from a second terminal or before a short delay expires
+so the popup stays open.
 
 ```bash
-sleep 3 && tests/check-wayland-picker.sh 'Popup title'
+sleep 3 && tests/check-wayland-picker.sh 'Context Menu' <x> <y> <width> <height>
 ```
 
 Save the printed pill and popup bounds. Check that the popup is next to the

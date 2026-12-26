@@ -55,3 +55,10 @@ linux-status-compact	main	P	1	the bottom-centred status-window bounds return	ret
 # basic_text safeStorage backend, i.e. no Secret Service keyring
 # (docs/troubleshooting.md).
 upstream	main	F	5	upstream's own Linux platform reads (a new one means a re-audit)	"linux"===process.platform
+linux-status-picker-origin	renderer/status	F	1	the auto-polish picker request	.ShowAutoPolishPicker,!1,{screenX:
+linux-status-picker-origin	renderer/status	F	1	the fetch-link picker request	.ShowFetchLinkPicker,!1,{screenX:
+linux-status-picker-origin	renderer/status	F	1	the extension bubble menu request	.ShowExtensionContextMenu,!1,
+linux-status-picker-origin	renderer/status	F	1	the shortcut-join drawer request	.ShowShortcutJoinDrawer,!0,{screenX:
+linux-picker-placement	renderer/contextMenu	F	1	the ShowAutoPolishPicker context menu listener	.ShowAutoPolishPicker,
+linux-picker-placement	renderer/contextMenu	F	1	the ShowFetchLinkPicker context menu listener	.ShowFetchLinkPicker,
+linux-picker-placement	renderer/contextMenu	F	1	the ShowShortcutJoinDrawer context menu listener	.ShowShortcutJoinDrawer,

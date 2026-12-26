@@ -679,11 +679,13 @@ JS
 # fire every Show/Hide handler once, and print what main forwarded. $1 is the
 # ozone-platform switch value, $2 the WAYLAND_DISPLAY to set ('' = unset).
 run_picker_fixture() {
-	local ozone="$1" wayland="$2"
-	OZONE="$ozone" WL="$wayland" node -e '
+	local ozone="$1" wayland="$2" hyprland="${3:-}"
+	OZONE="$ozone" WL="$wayland" HYPR_TEST="$hyprland" node -e '
 const fs = require("fs");
 if (process.env.WL) process.env.WAYLAND_DISPLAY = process.env.WL;
 else delete process.env.WAYLAND_DISPLAY;
+if (process.env.HYPR_TEST) process.env.HYPRLAND_INSTANCE_SIGNATURE = "fixture";
+else delete process.env.HYPRLAND_INSTANCE_SIGNATURE;
 const H = {}, S = [];
 const ch = new Proxy({}, {get: (_, k) => k});
 const d = {qM: ch}, pr = d;
@@ -693,19 +695,31 @@ const A = {RA: {statusWindow: win("status"), contextMenuWindow: win("menu")}};
 const Gr = A;
 const i = {screen: {getCursorScreenPoint: () => ({x: 1250, y: 1030})}};
 const o = () => ({info() {}, error() {}});
-const fake = (m) => m === "electron" ? {app: {commandLine:
-	{getSwitchValue: () => process.env.OZONE}}} : require(m);
+const fake = (m) => {
+	if (m === "electron") return {app: {commandLine: {getSwitchValue: () => process.env.OZONE}}};
+	if (m === "node:child_process") return {execFileSync: () => {
+		if (process.env.HYPR_TEST === "offline") throw Error("Unavailable");
+		return JSON.stringify([
+			{pid: 1, mapped: true, initialTitle: "Flow Status Indicator", at: [5, 5]},
+			{pid: process.pid, mapped: true, initialTitle: "Flow Status Indicator", at: [949, 521]}
+		]);
+	}};
+	return require(m);
+};
 new Function("require", "H", "S", "d", "pr", "A", "Gr", "i", "o",
 	fs.readFileSync(process.argv[1], "utf8"))(fake, H, S, d, pr, A, Gr, i, o);
-const pt = {screenX: 30, screenY: 12};
+const pt = process.env.HYPR_TEST
+	? {screenX: 1230, screenY: 1012, wisprStatusOrigin: {x: 1200, y: 1000}}
+	: {screenX: 30, screenY: 12};
 H.ShowAutoPolishPicker(pt);
 H.ShowFetchLinkPicker({...pt, highlightUrl: "u"});
 H.ShowExtensionContextMenu({...pt, bubbleId: "b", extensionName: "x"});
-H.ShowShortcutJoinDrawer({...pt, source: "s"});
+H.ShowShortcutJoinDrawer({...pt, source: "s", hoverKeepOpenRect: {x: pt.screenX, y: pt.screenY, width: 20}});
 H.HideAutoPolishPicker();
 setTimeout(() => {
 	for (const s of S) {
 		const p = s.p || {}, q = p.cursorScreenPoint;
+		if (p.hoverKeepOpenRect) console.log("hover " + p.hoverKeepOpenRect.x + "," + p.hoverKeepOpenRect.y);
 		console.log(s.w.n + " " + s.c + " " + (q ? q.x + "," + q.y
 			: p.screenX !== undefined ? p.screenX + "," + p.screenY : "-"));
 	}
@@ -718,12 +732,12 @@ setTimeout(() => {
 	run bash "$PATCH_DIR/linux-status-picker-anchor.sh" "$FIX"
 	[[ "$status" -eq 0 ]]
 	[[ "$(grep -o 'WISPR_LINUX_PICKER_ANCHOR' "$FIX" | wc -l)" -eq 6 ]]
-	grep -qF '(0,g.Bn)(A.RA.contextMenuWindow,d.qM.ShowAutoPolishPicker,/*WISPR_LINUX_PICKER_ANCHOR*/(((p,b)=>b&&p?{...p,screenX:(p.screenX??0)+b.x,screenY:(p.screenY??0)+b.y}:p)(e,"linux"===process.platform&&!!process.env.WAYLAND_DISPLAY&&"x11"!==require("electron").app.commandLine.getSwitchValue("ozone-platform")&&!A.RA.statusWindow?.isDestroyed?.()&&A.RA.statusWindow?.getBounds())))})' "$FIX"
+	grep -qF 'd.qM.ShowAutoPolishPicker,/*WISPR_LINUX_PICKER_ANCHOR*/(wisprPickerGeometry.toPicker(e,' "$FIX"
 	grep -qF 'd.qM.ShowFetchLinkPicker,/*WISPR_LINUX_PICKER_ANCHOR*/' "$FIX"
 	grep -qF '(0,Wr.Bn)(Gr.RA.contextMenuWindow,pr.qM.ShowExtensionContextMenu,/*WISPR_LINUX_PICKER_ANCHOR*/' "$FIX"
-	grep -qF '&&!Gr.RA.statusWindow?.isDestroyed?.()&&Gr.RA.statusWindow?.getBounds())))})' "$FIX"
+	grep -qF '&&!Gr.RA.statusWindow?.isDestroyed?.()&&Gr.RA.statusWindow' "$FIX"
 	grep -qF 'd.qM.ShowShortcutJoinDrawer,{.../*WISPR_LINUX_PICKER_ANCHOR*/' "$FIX"
-	[[ "$(grep -o 'DidHide,{cursorScreenPoint:/\*WISPR_LINUX_PICKER_ANCHOR\*/(((p,b)=>b&&p?{x:p.x-b.x,y:p.y-b.y}:p)(i.screen.getCursorScreenPoint(),' "$FIX" | wc -l)" -eq 2 ]]
+	[[ "$(grep -o 'DidHide,{cursorScreenPoint:/\*WISPR_LINUX_PICKER_ANCHOR\*/(wisprPickerGeometry.toStatus(' "$FIX" | wc -l)" -eq 2 ]]
 	# the Hide* forwards to the status window carry no point and stay as shipped
 	grep -qF '(0,g.Bn)(A.RA.statusWindow,d.qM.HideAutoPolishPicker)}' "$FIX"
 	grep -qF '(0,Wr.Bn)(Gr.RA.statusWindow,pr.qM.HideExtensionContextMenu)}' "$FIX"
@@ -743,6 +757,36 @@ setTimeout(() => {
 	[[ "$output" == *'menu ShowShortcutJoinDrawer 1230,1012'* ]]
 	# the cursor goes back in the status window's own frame
 	[[ "$output" == *'status DidHide 50,30'* ]]
+}
+
+@test "picker-anchor: Hyprland translates from the actual renderer origin" {
+	command -v node >/dev/null || skip 'node not installed'
+	write_picker_fixture
+	bash "$PATCH_DIR/linux-status-picker-anchor.sh" "$FIX"
+	run run_picker_fixture '' 'wayland-0' 'hyprland'
+	[[ "$status" -eq 0 ]]
+	for picker in ShowAutoPolishPicker ShowFetchLinkPicker ShowExtensionContextMenu ShowShortcutJoinDrawer; do
+		[[ "$output" == *"menu $picker 979,533"* ]]
+	done
+	[[ "$output" == *'hover 979,533'* ]]
+	[[ "$output" == *'status DidHide 1501,1509'* ]]
+
+	run run_picker_fixture '' 'wayland-0' 'offline'
+	[[ "$status" -eq 0 ]]
+	[[ "$output" == *'menu ShowAutoPolishPicker 1230,1012'* ]]
+}
+
+@test "picker-origin: adds the renderer origin to each of the four requests" {
+	cat > "$FIX" <<'JS'
+send(menu.ShowAutoPolishPicker,!1,{screenX:x,screenY:y});
+send(menu.ShowFetchLinkPicker,!1,{screenX:x,screenY:y});
+send(menu.ShowExtensionContextMenu,!1,point);
+send(menu.ShowShortcutJoinDrawer,!0,{screenX:x,screenY:y,source:s});
+JS
+	bash "$PATCH_DIR/linux-status-picker-origin.sh" "$FIX"
+	[[ $(grep -c 'wisprStatusOrigin:{x:window.screenX,y:window.screenY}' "$FIX") == 4 ]]
+	node_check "$FIX"
+	assert_idempotent "$PATCH_DIR/linux-status-picker-origin.sh" "$FIX"
 }
 
 @test "picker-anchor: X11, XWayland and the unpatched bundle forward as shipped" {
@@ -1419,4 +1463,32 @@ JS
 	[[ "$status" -ne 0 ]]
 	[[ "$output" == *'expected 1 status-bounds anchor, found 2'* ]]
 	! grep -q 'WISPR_LINUX_STATUS_COMPACT' "$FIX"
+}
+
+@test "picker-placement: the context menu uses Y for compositor anchors" {
+	cat > "$FIX" <<'JS'
+const position=(e,t,o,n)=>{if("bottom"===e){if(null==t)return;if(null==n)return{left:t};return{left:t}}return{top:o}};
+const extension=(p,dock)=>{const x=p.screenX-window.screenX,y=p.screenY-window.screenY;return jsx("div",{className:css.extensionContextMenuAnchor,style:position(dock,x,y)})};
+listen(menu.ShowAutoPolishPicker,p=>{ready&&(store(p.screenX-window.screenX),opened())});
+listen(menu.ShowFetchLinkPicker,p=>{store(p.screenX-window.screenX)});
+listen(menu.ShowShortcutJoinDrawer,p=>{store(p.screenX-window.screenX)});
+JS
+	bash "$PATCH_DIR/linux-picker-placement.sh" "$FIX"
+	node_check "$FIX"
+	assert_idempotent "$PATCH_DIR/linux-picker-placement.sh" "$FIX"
+
+	# Execute the injected placement function in the fixture, then send the
+	# actual listener payload and verify both coordinates affect the style.
+	run node -e '
+const fs=require("fs"), handlers={}, menu=new Proxy({}, {get:(_,key)=>key});
+const position=new Function("menu","listen","window","store","opened","ready",
+    fs.readFileSync(process.argv[1],"utf8")+"\nreturn position;")(
+    menu,(key,handler)=>handlers[key]=handler,{screenX:0},()=>{},()=>{},true);
+console.log(JSON.stringify(position("bottom",1049,616)));
+handlers.ShowAutoPolishPicker({screenX:1049,wisprPickerUsesCompositorPosition:true});
+console.log(JSON.stringify(position("bottom",1049,616)));
+' "$FIX"
+	[[ "$status" -eq 0 ]]
+	[[ "$output" == *'{"left":1049}'* ]]
+	[[ "$output" == *'100vh - 616px + 8px'* ]]
 }
