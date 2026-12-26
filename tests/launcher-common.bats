@@ -568,6 +568,52 @@ _seed_legacy() {
 		scripts/packaging/appimage.sh nix/wispr-flow.nix; do
 		run grep -A1 -x 'cleanup_stale_lock' "$SCRIPT_DIR/../$f"
 		[[ $status -eq 0 ]]
-		[[ ${lines[1]} == 'migrate_legacy_data_dir' ]]
+		[[ ${lines[1]} == 'migrate_legacy_data_dir || exit 1' ]]
 	done
+}
+
+
+@test "migrate_legacy_data_dir: a failed WAL move rolls back the profile" {
+	local legacy target
+	legacy=$(wispr_legacy_data_dir)
+	target=$(wispr_config_dir)
+	_seed_legacy
+	setup_logging
+	mv() {
+		[[ $2 != "$legacy/flow.sqlite-wal" ]] || return 1
+		command mv "$@"
+	}
+	run migrate_legacy_data_dir
+	[[ $status -eq 1 ]]
+	[[ $(< "$legacy/flow.sqlite") == db ]]
+	[[ $(< "$legacy/flow.sqlite-wal") == wal ]]
+	[[ ! -e $target/flow.sqlite ]]
+	[[ ! -e $target/.wispr-legacy-migration-in-progress ]]
+}
+
+@test "migrate_legacy_data_dir: concurrent launches wait for the migration" {
+	local target first second
+	target=$(wispr_config_dir)
+	_seed_legacy
+	setup_logging
+	migrate_legacy_data_dir &
+	first=$!
+	migrate_legacy_data_dir &
+	second=$!
+	wait "$first"
+	wait "$second"
+	[[ $(< "$target/flow.sqlite") == db ]]
+	[[ $(< "$target/flow.sqlite-wal") == wal ]]
+	[[ $(grep -c 'Moved 6 entries' "$log_file") == 1 ]]
+}
+
+@test "migrate_legacy_data_dir: interrupted migration blocks a later launch" {
+	local target
+	target=$(wispr_config_dir)
+	setup_logging
+	mkdir -p "$target"
+	: > "$target/.wispr-legacy-migration-in-progress"
+	run migrate_legacy_data_dir
+	[[ $status -eq 1 ]]
+	grep -q 'Legacy profile migration interrupted' "$log_file"
 }

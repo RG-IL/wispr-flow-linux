@@ -242,48 +242,66 @@ cleanup_stale_lock() {
 # the legacy dir stays for --doctor to report. Empty legacy parents
 # (~/Library/Application Support, ~/Library) are removed with rmdir, which
 # refuses anything that still has content.
-migrate_legacy_data_dir() {
-	local legacy target lock entry name
+migrate_legacy_data_dir() (
+	local legacy target lock marker entry name lock_fd restored moved_entry
 	legacy="$(wispr_legacy_data_dir)"
 	target="$(wispr_config_dir)"
 	lock="$target/SingletonLock"
+	marker="$target/.wispr-legacy-migration-in-progress"
 
+	[[ -d $legacy || -e $marker ]] || return 0
+	if ! mkdir -p -- "$target" ||
+		! exec {lock_fd}>>"$target/.wispr-legacy-migration.lock" ||
+		! flock -x "$lock_fd"; then
+		log_message 'Cannot acquire the legacy profile migration lock'
+		return 1
+	fi
+	if [[ -e $marker ]]; then
+		log_message "Legacy profile migration interrupted. Recover files before removing $marker"
+		return 1
+	fi
 	[[ -d $legacy ]] || return 0
-
 	if [[ -e $lock || -L $lock ]]; then
 		log_message "Legacy data dir not moved: an instance holds $lock"
 		return 0
 	fi
 
-	local entries=()
+	local -a entries=() moved=()
 	shopt -s nullglob dotglob
 	entries=("$legacy"/*)
-	shopt -u nullglob dotglob
-
 	for entry in "${entries[@]}"; do
 		name="${entry##*/}"
-		if [[ -e $target/$name || -L $target/$name ]]; then
+		if [[ -e $target/$name || -L $target/$name || $target/$name == "$marker" ]]; then
 			log_message "Legacy data dir not moved: $target/$name exists"
 			return 0
 		fi
 	done
 
-	mkdir -p "$target" || {
-		log_message "Legacy data dir not moved: cannot create $target"
-		return 1
-	}
+	: > "$marker" || return 1
 	for entry in "${entries[@]}"; do
-		if ! mv -- "$entry" "$target/"; then
-			log_message "Legacy data dir move failed at $entry"
-			return 1
+		if mv -- "$entry" "$target/"; then
+			moved+=("$entry")
+			continue
 		fi
+		log_message "Legacy data dir move failed at $entry"
+		restored=1
+		if [[ ( ! -e $entry && ! -L $entry ) ||
+			-e $target/${entry##*/} || -L $target/${entry##*/} ]]; then
+			restored=0
+		fi
+		for moved_entry in "${moved[@]}"; do
+			mv -- "$target/${moved_entry##*/}" "$moved_entry" || restored=0
+		done
+		if [[ $restored == 1 ]]; then
+			rm -f -- "$marker"
+		fi
+		return 1
 	done
 
-	# rmdir refuses a non-empty dir; that refusal is the point, not an error.
+	rm -f -- "$marker" || return 1
 	rmdir -- "$legacy" "${legacy%/*}" "$HOME/Library" 2>/dev/null || true
 	log_message "Moved ${#entries[@]} entries from $legacy to $target"
-	return 0
-}
+)
 
 #===============================================================================
 # Input-access udev rule installer (--install-udev-rules)

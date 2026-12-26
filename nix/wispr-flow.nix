@@ -13,6 +13,7 @@
   python3,
   bash,
   rsync,
+  util-linux,
   # Path to the Wispr Flow installer .exe you obtained yourself. This build never
   # fetches the proprietary app (see the Source block below for how to supply it).
   installerExe ? null,
@@ -347,8 +348,9 @@ fi
 
 setup_logging || exit 1
 setup_electron_env
+export PATH="FLOCK_DIR_PLACEHOLDER:$PATH"
 cleanup_stale_lock
-migrate_legacy_data_dir
+migrate_legacy_data_dir || exit 1
 
 log_message '--- Wispr Flow Launcher Start (NixOS) ---'
 log_message "Timestamp: $(date)"
@@ -370,6 +372,7 @@ log_message "Executing: $electron_exec ''${electron_args[*]} $*"
 exec "$electron_exec" "''${electron_args[@]}" "$@" >> "$log_file" 2>&1
 LAUNCHER
     substituteInPlace $out/bin/wispr-flow \
+      --replace-fail "FLOCK_DIR_PLACEHOLDER" "${util-linux}/bin" \
       --replace-fail "ELECTRON_PLACEHOLDER" "$electron_tree/electron-wrapper" \
       --replace-fail "RESOURCES_PLACEHOLDER" "$electron_tree/resources" \
       --replace-fail "LAUNCHER_LIB_PLACEHOLDER" "$out/lib/wispr-flow/launcher-common.sh"

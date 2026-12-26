@@ -144,7 +144,7 @@ fi
 setup_logging || exit 1
 setup_electron_env
 cleanup_stale_lock
-migrate_legacy_data_dir
+migrate_legacy_data_dir || exit 1
 
 log_message '--- Wispr Flow Launcher Start (rpm) ---'
 log_message "Timestamp: \$(date)"
@@ -225,7 +225,7 @@ BuildArch:      $ARCH
 # The payload bundles its own Electron runtime; do not auto-generate library
 # deps (they would reference unbundled .so names and may not resolve cleanly).
 AutoReqProv:    no
-Requires:       wl-clipboard
+Requires:       wl-clipboard, util-linux
 Recommends:     xclip
 Recommends:     xsel
 

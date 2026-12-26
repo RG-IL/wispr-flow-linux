@@ -126,7 +126,7 @@ fi
 setup_logging || exit 1
 setup_electron_env
 cleanup_stale_lock
-migrate_legacy_data_dir
+migrate_legacy_data_dir || exit 1
 
 log_message '--- Wispr Flow Launcher Start (deb) ---'
 log_message "Timestamp: \$(date)"
@@ -206,7 +206,7 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $installed_size
-Depends: wl-clipboard
+Depends: wl-clipboard, util-linux
 Recommends: xclip, xsel
 Description: $DESCRIPTION
  Unofficial repackaging of the Wispr Flow voice-dictation app for Linux, with
@@ -290,7 +290,7 @@ say "Building .deb"
 DEB_OUT="$WORK/${NAME}_${APP_VERSION}_${ARCH}.deb"
 # Root-owned files inside the package: use --root-owner-group when supported so
 # /usr files are owned by root:root without needing fakeroot.
-if dpkg-deb --help 2>&1 | grep -q -- '--root-owner-group'; then
+if grep -q -- '--root-owner-group' <<< "$(dpkg-deb --help 2>&1)"; then
   dpkg-deb --root-owner-group --build "$PKGROOT" "$DEB_OUT"
 else
   dpkg-deb --build "$PKGROOT" "$DEB_OUT"

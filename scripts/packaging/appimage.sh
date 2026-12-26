@@ -133,7 +133,7 @@ fi
 setup_logging || exit 1
 setup_electron_env
 cleanup_stale_lock
-migrate_legacy_data_dir
+migrate_legacy_data_dir || exit 1
 
 log_message '--- Wispr Flow Launcher Start (appimage) ---'
 log_message "Timestamp: \$(date)"
