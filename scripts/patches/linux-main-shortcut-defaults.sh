@@ -138,7 +138,7 @@ if '"linux"' in flag:
 # --- 4. bound the enclosing webpack module -----------------------------------
 # Module bodies look like `,<id>(e,t,n){"use strict";...`. Walk back to the
 # header that precedes both maps, and forward to the next module header.
-hdr = re.compile(r',(\d{3,6})\(e,t,n\)\{"use strict";')
+hdr = re.compile(r""",(\d{3,6})\(e,t,n\)\{(?P<quote>["'])use strict(?P=quote);""")
 lo = max(m.start() for m in hdr.finditer(data, 0, min(win.start(), mac.start(), sel.start())))
 nxt = hdr.search(data, max(win.end(), mac.end(), sel.end()))
 hi = nxt.start() if nxt else len(data)

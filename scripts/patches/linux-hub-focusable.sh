@@ -76,7 +76,8 @@ with io.open(path, "r", encoding="utf-8", errors="surrogateescape") as f:
 # spanning into another object; every minified identifier inside them is left
 # uncaptured.
 site = re.compile(
-    r'("hub","preload\.js"\),[^{}]*\},)'           # g1: preload anchor ->
+    r"""((?P<hub_quote>["'`])hub(?P=hub_quote),"""
+    r"""(?P<preload_quote>["'`])preload\.js(?P=preload_quote)\),[^{}]*\},)"""           # g1: preload anchor ->
     r'focusable:!1\}'                              #     webPreferences close
 )
 matches = list(site.finditer(data))

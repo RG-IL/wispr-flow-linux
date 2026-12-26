@@ -96,3 +96,20 @@ That's where its Rust unit tests (`cargo test` + `fmt --check` +
 harness, the clipboard/focus/injection round-trips, and the libvirt VM matrix).
 This repo only ever consumes the helper's prebuilt release binary — pinned by tag
 in `helper-version.txt`.
+
+## Native Wayland picker geometry
+
+The picker fixture checks coordinate arithmetic. On a Hyprland desktop, launch
+the build using native Wayland, keep the status pill visible, and open a picker.
+Use `hyprctl -j clients` to identify the popup title. Run the geometry check
+from a second terminal or before a short delay expires so the popup stays open.
+
+```bash
+sleep 3 && tests/check-wayland-picker.sh 'Popup title'
+```
+
+Save the printed pill and popup bounds. Check that the popup is next to the
+pill where you clicked, including on a secondary or fractionally scaled
+monitor. The reported gap is the horizontal and vertical distance between the
+rectangles in compositor coordinates. The check fails if the windows are on
+different monitors or the gap exceeds 64 logical pixels.

@@ -206,6 +206,16 @@ JS
 	node_check "$FIX"
 }
 
+@test "hub-focusable: accepts non-double-quoted preload path segments" {
+	cat > "$FIX" <<'FIXTURE'
+const t={webPreferences:{preload:require("path").resolve(__dirname,'../renderer','hub',`preload.js`),devTools:!1},focusable:!1};
+FIXTURE
+	run bash "$PATCH_DIR/linux-hub-focusable.sh" "$FIX"
+	[[ $status -eq 0 ]]
+	grep -qF 'WISPR_LINUX_HUB_FOCUSABLE' "$FIX"
+	node_check "$FIX"
+}
+
 @test "hub-focusable: tolerates keys between preload and devTools (1.6.1264+)" {
 	cat > "$FIX" <<'JS'
 const t={title:"Flow Hub",show:!1,webPreferences:{...A.g,preload:require("path").resolve(__dirname,"../renderer","hub","preload.js"),webviewTag:(0,x.qK)(),devTools:"development"===w.M0||(0,N.Pv)(p.RA.prefs?.user.email||"")},focusable:!1};
@@ -720,7 +730,7 @@ setTimeout(() => {
 	node_check "$FIX"
 }
 
-@test "picker-anchor: on native Wayland the pickers land at the pill" {
+@test "picker-anchor: native Wayland coordinates add window and element offsets" {
 	command -v node >/dev/null || skip 'node not installed'
 	[[ "$(uname -s)" == Linux ]] || skip 'the gate is linux-only'
 	write_picker_fixture
@@ -843,7 +853,7 @@ pad_drawer_body() {
 write_shortcut_fixture() {
 	cat > "$FIX" <<'JS'
 var lr={H8:!0};
-({0:1,28889(e,t,n){"use strict";var r={H8:!1},y={Ptt:1,Popo:2,Lens:3,PasteLastText:4,CopyLastText:5,Dismiss:6},s={ctrl:1,win:2,space:3,alt:4,shift:5,z:6,x:7,esc:8,fn:9,cmd:10,c:11,v:12},O=e=>e.join("+");const te=O([s.ctrl,s.win]),re={[te]:y.Ptt,[O([s.ctrl,s.win,s.space])]:y.Popo,[O([s.ctrl,s.win,s.alt])]:y.Lens,[O([s.shift,s.alt,s.z])]:y.PasteLastText,[O([s.shift,s.alt,s.x])]:y.CopyLastText,[O([s.esc])]:y.Dismiss},Ce=O([s.fn]),Te={[Ce]:y.Ptt,[O([s.fn,s.space])]:y.Popo,[O([s.fn,s.ctrl])]:y.Lens,[O([s.cmd,s.ctrl,s.v])]:y.PasteLastText,[O([s.cmd,s.ctrl,s.c])]:y.CopyLastText,[O([s.esc])]:y.Dismiss},ae=O([s.alt]),Ne=O([s.cmd]),H=e=>{const t=r.H8?te:Ce;return e||t},Pe=r.H8?re:Te,Qe=r.H8?ae:Ne,Re=lr.H8?1:2;t.x=[H,Pe,Qe,Re]},95001(e,t,n){"use strict";var r={H8:!1};if(r.H8)t.q=1}});// codespell:ignore te,Te
+({0:1,28889(e,t,n){'use strict';var r={H8:!1},y={Ptt:1,Popo:2,Lens:3,PasteLastText:4,CopyLastText:5,Dismiss:6},s={ctrl:1,win:2,space:3,alt:4,shift:5,z:6,x:7,esc:8,fn:9,cmd:10,c:11,v:12},O=e=>e.join("+");const te=O([s.ctrl,s.win]),re={[te]:y.Ptt,[O([s.ctrl,s.win,s.space])]:y.Popo,[O([s.ctrl,s.win,s.alt])]:y.Lens,[O([s.shift,s.alt,s.z])]:y.PasteLastText,[O([s.shift,s.alt,s.x])]:y.CopyLastText,[O([s.esc])]:y.Dismiss},Ce=O([s.fn]),Te={[Ce]:y.Ptt,[O([s.fn,s.space])]:y.Popo,[O([s.fn,s.ctrl])]:y.Lens,[O([s.cmd,s.ctrl,s.v])]:y.PasteLastText,[O([s.cmd,s.ctrl,s.c])]:y.CopyLastText,[O([s.esc])]:y.Dismiss},ae=O([s.alt]),Ne=O([s.cmd]),H=e=>{const t=r.H8?te:Ce;return e||t},Pe=r.H8?re:Te,Qe=r.H8?ae:Ne,Re=lr.H8?1:2;t.x=[H,Pe,Qe,Re]},95001(e,t,n){"use strict";var r={H8:!1};if(r.H8)t.q=1}});// codespell:ignore te,Te
 JS
 }
 
