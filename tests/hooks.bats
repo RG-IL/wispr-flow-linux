@@ -119,3 +119,47 @@ _call() {  # _call <tool_name> <command>
 	[[ $status -eq 0 ]]
 	[[ $output != *'bats'* ]]
 }
+
+
+@test "hook: deleted workflows are excluded from actionlint" {
+	mkdir -p .github/workflows "$TEST_TMP/bin"
+	printf 'name: fixture\n' > .github/workflows/fixture.yml
+	git add .github && git commit -qm 'workflow fixture'
+	git checkout -qb topic
+	git rm .github/workflows/fixture.yml
+	git commit -qm 'remove workflow fixture'
+	printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/bin/actionlint"
+	chmod +x "$TEST_TMP/bin/actionlint"
+	PATH="$TEST_TMP/bin:$PATH" run _call Bash 'git push'
+	[[ $status -eq 0 ]]
+	[[ $output != *actionlint* ]]
+}
+
+@test "hook: the Python fallback handles spaced JSON and escaped quotes" {
+	mkdir -p "$TEST_TMP/bin"
+	local binary
+	for binary in bash python3 git grep; do
+		ln -s "$(command -v "$binary")" "$TEST_TMP/bin/$binary"
+	done
+	run bash -c 'PATH="$1" "$2" <<< "$3"' _ "$TEST_TMP/bin" "$HOOK" \
+		'{ "tool_name": "Bash", "tool_input": {"command": "git commit -m \"a fix\" && git push"} }'
+	[[ $status -eq 0 ]]
+	[[ $output == *'Lint gates passed'* ]]
+}
+
+@test "label sync reports a failed write after attempting the rest" {
+	mkdir -p "$TEST_TMP/bin"
+	cat > "$TEST_TMP/bin/gh" <<'FIXTURE'
+#!/usr/bin/env bash
+if [[ $2 == --paginate ]]; then
+    exit 0
+fi
+printf '%s\n' "$*" >> "$TEST_TMP/label-calls"
+[[ $(wc -l < "$TEST_TMP/label-calls") != 1 ]]
+FIXTURE
+	chmod +x "$TEST_TMP/bin/gh"
+	PATH="$TEST_TMP/bin:$PATH" run "$SCRIPT_DIR/../scripts/maint/sync-labels.sh" fixture/repo
+	[[ $status -eq 1 ]]
+	[[ $output == *'failed to create'* ]]
+	[[ $(wc -l < "$TEST_TMP/label-calls") -gt 1 ]]
+}

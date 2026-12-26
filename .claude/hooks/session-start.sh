@@ -70,16 +70,24 @@ install_pkg() {
 }
 
 install_actionlint() {
-	local json url
+	local json url arch
+	case $(uname -m) in
+		x86_64) arch=amd64 ;;
+		aarch64|arm64) arch=arm64 ;;
+		*) return 1 ;;
+	esac
 	command -v curl >/dev/null 2>&1 || return 1
 	json=$(curl -fsSL \
 		https://api.github.com/repos/rhysd/actionlint/releases/latest) \
 		|| return 1
 	url=$(printf '%s' "$json" \
-		| grep -o '"browser_download_url"[^}]*linux_amd64\.tar\.gz"' \
+		| grep -o "\"browser_download_url\"[^}]*linux_${arch}\.tar\.gz\"" \
 		| grep -o 'https://[^"]*')
 	[[ -n $url ]] || return 1
-	curl -fsSL "$url" | sudo -n tar xz -C /usr/local/bin actionlint
+	(
+		set -o pipefail
+		curl -fsSL "$url" | sudo -n tar xz -C /usr/local/bin actionlint
+	) && /usr/local/bin/actionlint -version
 }
 
 if [[ $pkg_manager == 'apt' ]]; then

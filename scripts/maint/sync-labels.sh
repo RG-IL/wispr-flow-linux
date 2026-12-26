@@ -51,12 +51,15 @@ apply_label() {
 		call=(-X PATCH "repos/$repo/labels/$(urlencode "$name")")
 	fi
 	gh api "${call[@]}" -f color="$color" -f description="$desc" \
-		>/dev/null || echo "  failed to $verb $name" >&2
+		>/dev/null || {
+		echo "  failed to $verb $name" >&2
+		return 1
+	}
 }
 
 sync_repo() {
 	local repo=$1 dry=$2
-	local current name color desc line have verb
+	local current name color desc line have verb status=0
 	local -A have_line=()
 
 	current=$(existing_labels "$repo") || {
@@ -80,8 +83,9 @@ sync_repo() {
 		fi
 		echo "  $verb $name"
 		[[ $dry == 1 ]] && continue
-		apply_label "$repo" "$verb" "$name" "$color" "$desc"
+		apply_label "$repo" "$verb" "$name" "$color" "$desc" || status=1
 	done < "$labels_file"
+	return "$status"
 }
 
 main() {

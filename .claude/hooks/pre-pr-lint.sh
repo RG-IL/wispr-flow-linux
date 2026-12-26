@@ -17,20 +17,29 @@ set -o pipefail
 
 input=$(</dev/stdin)
 
-# jq when present; a grep fallback so a session without jq still gates.
+# Parse escaped strings and whitespace even on hosts without jq.
 _json_field() {
 	local key="$1"
 	if command -v jq >/dev/null 2>&1; then
-		printf '%s' "$input" | jq -r "$key // empty"
+		printf '%s' "$input" | jq -r ".$key // empty"
+	elif command -v python3 >/dev/null 2>&1; then
+		printf '%s' "$input" | python3 -c '
+import json, sys
+
+value = json.load(sys.stdin)
+for key in sys.argv[1].split("."):
+    value = value.get(key) if isinstance(value, dict) else None
+if isinstance(value, str):
+    print(value)
+' "$key"
 	else
-		printf '%s' "$input" \
-			| grep -o "\"${key##*.}\":\"[^\"]*\"" | head -1 \
-			| sed 's/^"[^"]*":"//; s/"$//'
+		echo 'Install jq or python3 to parse the pre-push hook input.' >&2
+		return 1
 	fi
 }
 
-tool_name=$(_json_field '.tool_name')
-command=$(_json_field '.tool_input.command')
+tool_name=$(_json_field 'tool_name') || exit 2
+command=$(_json_field 'tool_input.command') || exit 2
 
 [[ $tool_name == 'Bash' ]] || exit 0
 [[ $command == *'git push'* ]] || exit 0
@@ -75,7 +84,7 @@ check_codespell() {
 check_actionlint() {
 	local workflows result
 	command -v actionlint >/dev/null 2>&1 || return
-	workflows=$(git diff --name-only main...HEAD 2>/dev/null \
+	workflows=$(git diff --name-only --diff-filter=ACM main...HEAD 2>/dev/null \
 		| grep -E '^\.github/workflows/.*\.ya?ml$') || true
 	[[ -n $workflows ]] || return
 	# shellcheck disable=SC2086  # one path per word; workflow names have no spaces
