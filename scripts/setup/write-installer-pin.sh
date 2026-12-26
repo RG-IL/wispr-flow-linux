@@ -66,30 +66,36 @@ done
 # --- rewrite -----------------------------------------------------------------
 # Each pin line is anchored on ^NAME= so a comment mentioning the name is never
 # touched. Read the old values first so the log shows the move.
-pin_value() { sed -nE "s/^$1='([^']*)'$/\1/p" "$pin_file" | head -1; }
-old_version=$(pin_value WISPR_VERSION)
-old_url=$(pin_value WISPR_INSTALLER_URL)
-old_sha256=$(pin_value WISPR_INSTALLER_SHA256)
+pin_value() { sed -nE "s/^$1='([^']*)'$/\1/p" "$2"; }
+old_version=$(pin_value WISPR_VERSION "$pin_file")
+old_url=$(pin_value WISPR_INSTALLER_URL "$pin_file")
+old_sha256=$(pin_value WISPR_INSTALLER_SHA256 "$pin_file")
 
-[[ -n $old_version && -n $old_url && -n $old_sha256 ]] \
-	|| die "pin file is missing one of the three WISPR_* lines: ${pin_file}"
+for field in WISPR_VERSION WISPR_INSTALLER_URL WISPR_INSTALLER_SHA256; do
+	[[ $(grep -c "^$field=" "$pin_file") == 1 &&
+		-n $(pin_value "$field" "$pin_file") ]] \
+		|| die "expected exactly one valid $field line in $pin_file"
+done
 
-# '|' delimiter clears the '/' in the URL; the values were validated above to
-# contain no '|', quote or whitespace.
-[[ $url != *'|'* ]] || die "URL contains '|': '${url}'"
-sed -i \
-	-e "s|^WISPR_VERSION=.*|WISPR_VERSION='${version}'|" \
-	-e "s|^WISPR_INSTALLER_URL=.*|WISPR_INSTALLER_URL='${url}'|" \
-	-e "s|^WISPR_INSTALLER_SHA256=.*|WISPR_INSTALLER_SHA256='${sha256}'|" \
-	"$pin_file" || die "sed failed on ${pin_file}"
+tmp=$(mktemp -- "${pin_file}.XXXXXX") || die 'cannot stage the pin'
+trap 'rm -f -- "$tmp"' EXIT
+chmod --reference="$pin_file" "$tmp" || die 'cannot set staged pin mode'
+while IFS= read -r line || [[ -n $line ]]; do
+	case "$line" in
+		WISPR_VERSION=*) printf "WISPR_VERSION='%s'\n" "$version" ;;
+		WISPR_INSTALLER_URL=*) printf "WISPR_INSTALLER_URL='%s'\n" "$url" ;;
+		WISPR_INSTALLER_SHA256=*) printf "WISPR_INSTALLER_SHA256='%s'\n" "$sha256" ;;
+		*) printf '%s\n' "$line" ;;
+	esac || die 'cannot write staged pin'
+done < "$pin_file" > "$tmp" || die 'cannot open staged pin'
 
-# Re-read: a PASS is what the file says now, never what sed was asked to do.
-[[ $(pin_value WISPR_VERSION) == "$version" ]] \
+[[ $(pin_value WISPR_VERSION "$tmp") == "$version" ]] \
 	|| die 'WISPR_VERSION did not take'
-[[ $(pin_value WISPR_INSTALLER_URL) == "$url" ]] \
+[[ $(pin_value WISPR_INSTALLER_URL "$tmp") == "$url" ]] \
 	|| die 'WISPR_INSTALLER_URL did not take'
-[[ $(pin_value WISPR_INSTALLER_SHA256) == "$sha256" ]] \
+[[ $(pin_value WISPR_INSTALLER_SHA256 "$tmp") == "$sha256" ]] \
 	|| die 'WISPR_INSTALLER_SHA256 did not take'
+mv -fT -- "$tmp" "$pin_file" || die "cannot replace $pin_file"
 
 log "WISPR_VERSION:          ${old_version} -> ${version}"
 log "WISPR_INSTALLER_URL:    ${old_url} -> ${url}"

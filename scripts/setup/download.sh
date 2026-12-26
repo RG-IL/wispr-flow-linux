@@ -177,6 +177,10 @@ _installer_version() {
 extract_installer() {
 	local extract_dir="$project_root/extract"
 	local app_asar="$extract_dir/nupkg/lib/net45/resources/app.asar"
+	local digest stamp="$extract_dir/.installer-sha256"
+	digest=$(sha256sum < "$installer_exe_path") \
+		|| die "cannot digest $installer_exe_path"
+	digest=${digest%% *}
 
 	if [[ -f $app_asar ]]; then
 		local have want
@@ -186,8 +190,11 @@ extract_installer() {
 			die "extract/ holds Wispr Flow ${have} but this build wants ${want}.
 Remove it (rm -rf '${extract_dir}') to re-extract from the installer."
 		fi
-		auto "Reusing existing extracted tree at $extract_dir${have:+ (${have})}"
-		return 0
+		if [[ -f $stamp && $(<"$stamp") == "$digest" ]]; then
+			auto "Reusing existing extracted tree at $extract_dir${have:+ (${have})}"
+			return 0
+		fi
+		auto 'Installer digest changed or was not recorded; re-extracting'
 	fi
 
 	say 'Extract Squirrel installer (.exe -> nupkg -> app payload)'
@@ -213,6 +220,7 @@ Remove it (rm -rf '${extract_dir}') to re-extract from the installer."
 		|| die "7z extraction failed for $nupkg"
 
 	[[ -f $app_asar ]] || die "app.asar missing after extraction ($app_asar)"
+	printf '%s\n' "$digest" > "$stamp" || die "cannot write $stamp"
 	auto 'Extracted app payload (app.asar present)'
 }
 
@@ -236,18 +244,19 @@ fetch_electron() {
 	local dest_dir="${1:-$work_dir/downloads/electron-dist}"
 	# The version stamp sits beside the dist, not inside it (the makers copy
 	# the dist tree into the package). A dist that survived from a previous
-	# build is reused only when the stamp names this Electron version; a
+	# build is reused only when the stamp names this version and architecture; a
 	# dist with no stamp predates stamps and is re-staged once.
 	local stamp="${dest_dir}.version" staged=''
+	local identity="${electron_version}:${electron_arch}"
 	say "Fetch Linux Electron ${electron_version} (${electron_arch})"
 
 	if [[ -x "$dest_dir/wispr-flow" ]]; then
 		[[ -f $stamp ]] && staged=$(<"$stamp")
-		if [[ $staged == "$electron_version" ]]; then
+		if [[ $staged == "$identity" ]]; then
 			auto "Electron ${electron_version} already staged + renamed at $dest_dir/wispr-flow; skipping fetch."
 			return 0
 		fi
-		warn "Staged electron-dist is Electron ${staged:-of unknown version}, not ${electron_version}; re-staging."
+		warn "Staged electron-dist is Electron ${staged:-of unknown version}, not ${identity}; re-staging."
 		rm -rf "$dest_dir" "$stamp" || die "cannot remove stale $dest_dir"
 	fi
 
@@ -308,5 +317,5 @@ fetch_electron() {
 	else
 		die "No 'electron' launcher found under $dest_dir after extraction"
 	fi
-	printf '%s\n' "$electron_version" > "$stamp" || die "cannot write $stamp"
+	printf '%s\n' "$identity" > "$stamp" || die "cannot write $stamp"
 }

@@ -68,11 +68,16 @@ jobs:
 
       - name: Check if update needed
         id: check
+        env:
+          RESOLVED_VERSION: ${{ steps.resolve.outputs.version }}
+          RESOLVED_SHA256: ${{ steps.resolve.outputs.sha256 }}
+          STORED_VERSION: ${{ vars.WISPR_FLOW_VERSION }}
+          REPO_VERSION: ${{ vars.REPO_VERSION }}
         run: |
-          new="${{ steps.resolve.outputs.version }}"
-          new_sha="${{ steps.resolve.outputs.sha256 }}"
-          stored="${{ vars.WISPR_FLOW_VERSION }}"
-          repo_ver="${{ vars.REPO_VERSION }}"
+          new="$RESOLVED_VERSION"
+          new_sha="$RESOLVED_SHA256"
+          stored="$STORED_VERSION"
+          repo_ver="$REPO_VERSION"
           pinned=$(grep -oP "^WISPR_VERSION='\K[^']+" scripts/setup/installer-pin.sh)
           pinned_sha=$(grep -oP "^WISPR_INSTALLER_SHA256='\K[^']+" scripts/setup/installer-pin.sh)
           echo "pin=$pinned stored=$stored new=$new repo_ver=$repo_ver"
@@ -104,8 +109,10 @@ jobs:
 
       - name: Rewrite the installer pin and the Nix version
         if: steps.check.outputs.update_needed == 'true'
+        env:
+          RESOLVED_VERSION: ${{ steps.resolve.outputs.version }}
         run: |
-          new="${{ steps.resolve.outputs.version }}"
+          new="$RESOLVED_VERSION"
           chmod +x scripts/setup/write-installer-pin.sh
           # The writer validates every field and refuses a partial rewrite,
           # so the pin can never be left internally inconsistent.
@@ -134,11 +141,15 @@ jobs:
         if: steps.check.outputs.update_needed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
+          RESOLVED_VERSION: ${{ steps.resolve.outputs.version }}
+          RESOLVED_URL: ${{ steps.resolve.outputs.url }}
+          RESOLVED_SHA256: ${{ steps.resolve.outputs.sha256 }}
+          NEW_TAG: ${{ steps.check.outputs.new_tag }}
         run: |
-          new="${{ steps.resolve.outputs.version }}"
-          url="${{ steps.resolve.outputs.url }}"
-          sha256="${{ steps.resolve.outputs.sha256 }}"
-          new_tag="${{ steps.check.outputs.new_tag }}"
+          new="$RESOLVED_VERSION"
+          url="$RESOLVED_URL"
+          sha256="$RESOLVED_SHA256"
+          new_tag="$NEW_TAG"
           if [[ -z "$GH_TOKEN" ]]; then
             echo "::error::GH_PAT secret is not configured"
             exit 1

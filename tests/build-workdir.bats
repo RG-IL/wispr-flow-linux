@@ -210,3 +210,21 @@ _junk_main_bundle() {
 	[[ "$status" -ne 0 ]]
 	[[ "$output" == *'ERROR:'*'No main bundle available to patch'* ]]
 }
+
+@test "helper cache only accepts an executable for the build architecture" {
+	_source_build_linux
+	HELPER_BIN="$TEST_TMP/helper"
+	python3 - "$HELPER_BIN" <<'FIXTURE'
+from pathlib import Path
+import sys
+Path(sys.argv[1]).write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00")
+FIXTURE
+	chmod +x "$HELPER_BIN"
+	ARCH=x64
+	helper_arch_matches
+	ARCH=arm64
+	run helper_arch_matches
+	[[ $status -ne 0 ]]
+	printf '\267\000' | dd of="$HELPER_BIN" bs=1 seek=18 conv=notrunc status=none
+	helper_arch_matches
+}

@@ -79,7 +79,7 @@ _tree_digest() {
 }
 
 # Print the pristine resources dir to use: the argument, the repo's extract/
-# tree when it already holds the pinned version, else a fresh download of the
+# tree when it already holds the pinned version and digest, else a fresh download of the
 # pinned installer extracted into the temp dir. Progress goes to stderr.
 _resolve_resources() {
 	local arg="$1" tmp="$2" have
@@ -90,8 +90,10 @@ _resolve_resources() {
 	fi
 	have=$(_extracted_version "$project_root/extract")
 	if [[ $have == "$WISPR_VERSION" \
+		&& -f $project_root/extract/.installer-sha256 \
+		&& $(<"$project_root/extract/.installer-sha256") == "$WISPR_INSTALLER_SHA256" \
 		&& -f $project_root/extract/nupkg/lib/net45/resources/app.asar ]]; then
-		echo "Using extract/ (Wispr Flow $have, the pinned version)" >&2
+		echo "Using extract/ (Wispr Flow $have, the pinned digest)" >&2
 		printf '%s' "$project_root/extract/nupkg/lib/net45/resources"
 		return 0
 	fi

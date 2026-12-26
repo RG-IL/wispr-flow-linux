@@ -57,34 +57,36 @@ log "Fetching ${asset} from ${HELPER_REPO}@${tag} ..."
 
 url="https://github.com/${HELPER_REPO}/releases/download/${tag}/${asset}"
 fetched=false
+staging=$(mktemp -d -- "$dest_dir/.download.XXXXXX") || die 'cannot stage helper'
+trap 'rm -rf -- "$staging"' EXIT
+candidate="$staging/$asset"
 
 # Prefer gh (honors auth/rate limits); fall back to curl on absence OR failure
 # (github.token may lack cross-repo scope, but the release is public).
 if command -v gh >/dev/null 2>&1; then
-	tmp_dir="$(mktemp -d)"
 	if gh release download "$tag" --repo "$HELPER_REPO" \
-		--pattern "$asset" --dir "$tmp_dir" --clobber >&2; then
-		mv "$tmp_dir/$asset" "$dest_bin" || die 'failed to move downloaded helper'
+		--pattern "$asset" --dir "$staging" --clobber >&2; then
 		fetched=true
 	else
 		log "gh release download failed; falling back to curl"
 	fi
-	rm -rf "$tmp_dir"
 fi
 
 if [[ $fetched == false ]]; then
 	command -v curl >/dev/null 2>&1 \
 		|| die 'gh unavailable/failed and curl is not installed'
-	curl -fSL -o "$dest_bin" "$url" || die "curl download failed: ${url}"
+	curl -fSL -o "$candidate" "$url" || die "curl download failed: ${url}"
 fi
 
-[[ -s $dest_bin ]] || die "downloaded helper is empty: ${dest_bin}"
-chmod 0755 "$dest_bin" || die "cannot chmod ${dest_bin}"
+[[ -s $candidate ]] || die "downloaded helper is empty: ${dest_bin}"
+chmod 0755 "$candidate" || die "cannot chmod ${dest_bin}"
 
 # Stamp the tag this binary came from. resolve_helper_bin (build-linux.sh)
 # compares it against helper-version.txt and refetches a stale cache after a
 # pin bump; a manually pre-dropped binary has no stamp and is used as-is.
-printf '%s\n' "$tag" > "$dest_dir/.tag" || die "cannot write ${dest_dir}/.tag"
+printf '%s\n' "$tag" > "$staging/.tag" || die 'cannot stage the helper tag'
+mv -fT -- "$candidate" "$dest_bin" || die 'cannot install the helper'
+mv -fT -- "$staging/.tag" "$dest_dir/.tag" || die 'cannot install the helper tag'
 
 log "Staged helper at ${dest_bin}"
 printf '%s\n' "$dest_bin"

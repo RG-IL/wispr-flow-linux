@@ -214,7 +214,7 @@ source_download() {
 	sed -i '/^WISPR_INSTALLER_URL=/d' "$PIN"
 	run "$WRITE_SH" --pin "$PIN" < <(resolver_output 1.7.42 "$FAKE_SHA")
 	[[ $status -eq 1 ]]
-	[[ $output == *'missing one of the three'* ]]
+	[[ $output == *'expected exactly one valid WISPR_INSTALLER_URL'* ]]
 }
 
 @test "write: refuses an unwritable pin path" {
@@ -612,6 +612,11 @@ fake_tree() {
 	mkdir -p "$project_root/extract/nupkg/lib/net45/resources"
 	: > "$project_root/extract/nupkg/lib/net45/resources/app.asar"
 	: > "$project_root/extract/WisprFlow-$1-full.nupkg"
+	installer_exe_path="$TEST_TMP/Setup.exe"
+	printf 'fixture' > "$installer_exe_path"
+	local digest
+	digest=$(sha256sum < "$installer_exe_path")
+	printf '%s\n' "${digest%% *}" > "$project_root/extract/.installer-sha256"
 }
 
 @test "extract: reuses a tree holding the pinned version" {
@@ -699,7 +704,7 @@ source_download_electron() {
 	source_download_electron
 	local dest="$work_dir/downloads/electron-dist"
 	_staged_dist "$dest"
-	printf '42.3.0\n' > "$dest.version"
+	printf '42.3.0:x64\n' > "$dest.version"
 
 	fetch_electron "$dest" >/dev/null 2>&1
 
@@ -721,7 +726,7 @@ source_download_electron() {
 	[[ $(< "$dest/wispr-flow") == '#!/bin/sh' ]]
 	[[ ! -e $dest/stale.txt ]]
 	[[ ! -e $dest/electron ]]
-	[[ $(< "$dest.version") == '42.3.0' ]]
+	[[ $(< "$dest.version") == '42.3.0:x64' ]]
 }
 
 @test "fetch_electron: an unstamped dist is re-staged once and stamped" {
@@ -732,7 +737,7 @@ source_download_electron() {
 	fetch_electron "$dest" >/dev/null 2>&1
 
 	grep -q 'electron-v42.3.0-linux-x64.zip' "$TEST_TMP/fetch-calls"
-	[[ $(< "$dest.version") == '42.3.0' ]]
+	[[ $(< "$dest.version") == '42.3.0:x64' ]]
 	[[ ! -e $dest/stale.txt ]]
 }
 
@@ -745,8 +750,47 @@ source_download_electron() {
 	[[ -x $dest/wispr-flow ]]
 	[[ ! -e $dest/electron ]]
 	[[ -f $dest/resources/default_app.asar ]]
-	[[ $(< "$dest.version") == '42.3.0' ]]
+	[[ $(< "$dest.version") == '42.3.0:x64' ]]
 	# The stamp is beside the dist, never inside the tree the makers copy.
 	[[ ! -e $dest/.version ]]
 }
 
+
+
+@test "extract: re-extracts a same-version installer when its digest changes" {
+	command -v 7z >/dev/null || skip '7z not installed'
+	source_download
+	fake_tree "$WISPR_VERSION"
+	python3 - "$installer_exe_path" "$WISPR_VERSION" <<'FIXTURE'
+import io, sys, zipfile
+payload = io.BytesIO()
+with zipfile.ZipFile(payload, "w") as nupkg:
+    nupkg.writestr("lib/net45/resources/app.asar", "new bundle")
+with zipfile.ZipFile(sys.argv[1], "w") as installer:
+    installer.writestr(f"WisprFlow-{sys.argv[2]}-full.nupkg", payload.getvalue())
+FIXTURE
+	extract_installer
+	[[ $(< "$project_root/extract/nupkg/lib/net45/resources/app.asar") == 'new bundle' ]]
+	local digest
+	digest=$(sha256sum < "$installer_exe_path")
+	[[ $(< "$project_root/extract/.installer-sha256") == "${digest%% *}" ]]
+}
+
+@test "fetch_electron: switching architectures invalidates a same-version dist" {
+	source_download_electron
+	local dest="$work_dir/downloads/electron-dist"
+	fetch_electron "$dest"
+	: > "$dest/stale.txt"
+	electron_arch=arm64
+	fetch_electron "$dest"
+	grep -q 'electron-v42.3.0-linux-arm64.zip' "$TEST_TMP/fetch-calls"
+	[[ ! -e $dest/stale.txt ]]
+	[[ $(< "$dest.version") == '42.3.0:arm64' ]]
+}
+
+@test "write-installer-pin: keeps URL replacement characters literal" {
+	local url='https://example.com/a&b\c/Setup-v1.2.3.exe'
+	resolver_output 1.2.3 "$FAKE_SHA" "$url" | "$WRITE_SH" --pin "$PIN"
+	source "$PIN"
+	[[ $WISPR_INSTALLER_URL == "$url" ]]
+}

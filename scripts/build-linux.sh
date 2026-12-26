@@ -71,6 +71,20 @@ warn()  { printf '  \033[1;31m[WARN]\033[0m   %s\n' "$*"; }
 # Same shape as scripts/_common.sh's die: stderr, then exit 1.
 die()   { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Both supported targets use little-endian ELF64. Check e_machine before
+# reusing a helper from the shared cache, including an unstamped manual drop.
+helper_arch_matches() {
+  local header machine
+  [[ -x "$HELPER_BIN" ]] || return 1
+  header=$(od -An -tx1 -N6 -- "$HELPER_BIN" | tr -d '[:space:]')
+  [[ $header == 7f454c460201 ]] || return 1
+  machine=$(od -An -tx1 -j18 -N2 -- "$HELPER_BIN" | tr -d '[:space:]')
+  case "$ARCH:$machine" in
+    x64:3e00|amd64:3e00|x86_64:3e00|arm64:b700|aarch64:b700) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Resolve the clean-room Linux helper into $HELPER_BIN, in priority order:
 #   1. an executable HELPER_BIN override (CI's prefetched asset or a local
 #      build) -- used as-is, never version-checked.
@@ -103,12 +117,11 @@ resolve_helper_bin() {
     stamp=''
     [[ -f "$helper_dir/.tag" ]] \
       && stamp="$(tr -d '[:space:]' < "$helper_dir/.tag")"
-    if [[ -z $stamp || $stamp == "$pinned" ]]; then
+    if helper_arch_matches && [[ -z $stamp || $stamp == "$pinned" ]]; then
       auto "Found Linux helper binary: $HELPER_BIN"
       return 0
     fi
-    warn "Cached helper in $helper_dir was fetched as $stamp but"
-    warn "  helper-version.txt now pins $pinned -- refetching."
+    warn "Cached helper does not match $ARCH and pinned tag $pinned; refetching."
   fi
 
   if [[ $HELPER_BIN_PRESET == 1 ]]; then
@@ -122,7 +135,7 @@ resolve_helper_bin() {
 
   auto "Fetching pinned prebuilt helper ($ARCH, tag in helper-version.txt)..."
   if bash "$SCRIPT_DIR/setup/fetch-helper-bin.sh" "$ARCH" \
-      "$(dirname "$HELPER_BIN")" >/dev/null; then
+      "$(dirname "$HELPER_BIN")" >/dev/null && helper_arch_matches; then
     auto "Fetched helper into $HELPER_BIN"
     return 0
   fi
@@ -133,7 +146,7 @@ resolve_helper_bin() {
     warn "In CI: refusing to continue without the helper."
     exit 1
   fi
-  if [[ -x "$HELPER_BIN" ]]; then
+  if helper_arch_matches; then
     # Only reachable via the stale-stamp path: the old fetch is still in
     # place, and Step 7 stages whatever executable sits at $HELPER_BIN.
     warn "  The previously fetched ${stamp:-unknown} helper is still in place"
@@ -627,7 +640,7 @@ step7_helper_and_repack() {
   #     <resourcesPath>/Release/wispr-flow-linux-helper  (exec bit REQUIRED --
   #     the app does NOT chmod it; spawn() fails if it's not executable).
   mkdir -p "$STAGE/Release"
-  if [[ -x "$HELPER_BIN" ]]; then
+  if helper_arch_matches || [[ $HELPER_BIN_PRESET == 1 && -x "$HELPER_BIN" ]]; then
     cp "$HELPER_BIN" "$STAGE/Release/wispr-flow-linux-helper"
     chmod 0755 "$STAGE/Release/wispr-flow-linux-helper"
     auto "Staged helper at Release/wispr-flow-linux-helper (mode 0755)"
